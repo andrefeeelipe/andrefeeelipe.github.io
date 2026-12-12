@@ -1,0 +1,3 @@
+User-agent: *
+Disallow: /capas/
+Sitemap: https://andrefeeelipe.github.io/sitemap.xml
