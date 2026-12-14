@@ -1,5 +1,5 @@
 /* André Felipe - Design & Code: estilos compartilhados */
-:root{--bg:#201B32;--bg2:#1B1532;--card:#2A2250;--line:rgba(117,98,187,.5);--soft:#E9DDFF;--pink:#FF0BA2;--pinkTxt:#FF6BC6;--grad:linear-gradient(135deg,#9E067C 0%,#FF0BA2 100%);--grad3:linear-gradient(135deg,#3D0056 0%,#9E067C 50%,#FF0BA2 100%)}
+:root{--bg:#201B32;--bg2:#1B1532;--card:#2A2250;--line:rgba(117,98,187,.5);--soft:#E9DDFF;--pink:#FF0BA2;--pinkTxt:#FF6BC6;--grad:linear-gradient(135deg,#9E067C 0%,#D4088A 100%);--grad3:linear-gradient(135deg,#3D0056 0%,#9E067C 50%,#D4088A 100%)}
 *{box-sizing:border-box}
 html{scroll-behavior:smooth}
 body{margin:0;font-family:Raleway,sans-serif;color:#fff;background:var(--bg);font-variant-numeric:lining-nums}
