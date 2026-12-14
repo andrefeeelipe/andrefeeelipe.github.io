@@ -146,20 +146,21 @@
       h('div', null, h('span', { text: 'Alterações' }), h('b', { text: Math.min(usadas, inc) + ' de ' + inc + ' usadas' + (usadas > inc ? ' + ' + (usadas - inc) + ' extra' : '') }))));
     if (p.descricao) card.appendChild(h('p', { class: 'muted', style: 'white-space:pre-wrap', text: p.descricao }));
 
+    function botaoPdf(p) { return h('p', null, h('button', { class: 'btn btn-ghost btn-sm', type: 'button', text: 'Imprimir ou salvar em PDF', onclick: function () { AFContrato.imprimir(p.contrato_texto, 'Contrato pedido ' + p.numero); } })); }
     // contrato
     if (p.contrato_texto) {
       var cbox = h('div');
       card.appendChild(h('h3', { text: 'Contrato' }));
       if (p.contrato_aceito) {
         cbox.appendChild(h('p', { class: 'muted', text: 'Aceito por ' + p.contrato_aceito.nome + ' em ' + dataHora(p.contrato_aceito.aceito_em) + '.' }));
-        cbox.appendChild(h('details', null, h('summary', { text: 'Ver contrato' }), h('div', { class: 'contrato', text: p.contrato_texto })));
+        cbox.appendChild(h('details', null, h('summary', { text: 'Ver contrato' }), AFContrato.render(p.contrato_texto), botaoPdf(p)));
       } else {
         var nm = h('input', { id: 'cn-' + p.id, autocomplete: 'name', required: true });
         var dc = h('input', { id: 'cd-' + p.id, inputmode: 'numeric', required: true });
         var ck = h('input', { type: 'checkbox', id: 'ck-' + p.id, required: true });
         var co = h('div', { 'aria-live': 'polite' });
         cbox.appendChild(h('p', { class: 'muted', text: 'Leia o contrato abaixo. Para fechar o serviço, preencha os seus dados e marque que concorda.' }));
-        cbox.appendChild(h('div', { class: 'contrato', tabindex: '0', text: p.contrato_texto }));
+        var cd = AFContrato.render(p.contrato_texto); cd.tabIndex = 0; cd.setAttribute('aria-label', 'Contrato do pedido ' + p.numero); cbox.appendChild(cd); cbox.appendChild(botaoPdf(p));
         cbox.appendChild(h('form', { onsubmit: async function (ev) {
           ev.preventDefault(); co.innerHTML = '';
           try { await call('aceitar_contrato', { pedido_id: p.id, nome: nm.value, documento: dc.value, concordo: ck.checked }); carregar(); }
@@ -172,6 +173,9 @@
           h('button', { class: 'btn btn-wa', type: 'submit', text: 'Aceitar o contrato' }), co));
       }
       card.appendChild(cbox);
+    } else if (p.contrato_pendente) {
+      card.appendChild(h('h3', { text: 'Contrato' }));
+      card.appendChild(h('p', { class: 'muted', text: 'Estou finalizando o seu contrato. Ele aparece aqui em breve para você ler e aceitar.' }));
     }
 
     // prévias

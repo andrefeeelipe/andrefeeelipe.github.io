@@ -58,3 +58,17 @@
 .muted{color:var(--soft);font-size:14px}
 .oculto{display:none!important}
 .danger{color:#ff8aa8!important;border-color:#ff8aa8!important}
+/* contrato como documento */
+.cdoc{background:#FBFAFE;color:#1D1730;border-radius:14px;padding:clamp(20px,4vw,48px);margin-top:10px;max-height:560px;overflow:auto;font-size:15px;line-height:1.65;box-shadow:0 10px 30px rgba(0,0,0,.25)}
+.cdoc h2.cdoc-t{font-size:clamp(17px,2.2vw,21px);text-align:center;letter-spacing:.02em;line-height:1.35;margin:0 0 4px;color:#1D1730}
+.cdoc .cdoc-sub{text-align:center;color:#5A5174;margin:0 0 22px;font-size:14px}
+.cdoc h3{font-size:15px;text-transform:uppercase;letter-spacing:.06em;color:#7562BB;margin:24px 0 8px;padding-top:14px;border-top:1px solid #E4DFF3}
+.cdoc p{margin:0 0 8px}
+.cdoc .cdoc-parte{margin-bottom:12px}
+.cdoc .cdoc-sub-it{padding-left:22px}
+.cdoc .cdoc-anexo{white-space:pre-wrap}
+.cdoc .cdoc-data{text-align:right;margin-top:24px;color:#5A5174}
+.cdoc b{color:#1D1730}
+.cdoc mark.falta{background:#FFE3F1;color:#A4006A;border-radius:4px;padding:0 4px;font-weight:600}
+.cdoc:focus{outline:2px solid var(--pinkTxt);outline-offset:2px}
+@media print{.cdoc{max-height:none;overflow:visible;box-shadow:none;padding:0}}

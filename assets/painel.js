@@ -72,6 +72,7 @@ async function app() {
   const busca = h('input', { type: 'search', placeholder: 'Buscar por nome, e-mail, CPF...', 'aria-label': 'Buscar cliente', oninput: (e) => { state.filtro = e.target.value; lista(); } });
   const side = h('aside', null,
     h('div', { class: 'btns' }, h('button', { class: 'btn btn-wa btn-sm', type: 'button', text: '+ Novo cliente', onclick: () => abrirCliente(null) }),
+      h('button', { class: 'btn btn-ghost btn-sm', type: 'button', text: 'Meus dados', onclick: meusDados }),
       h('button', { class: 'btn btn-ghost btn-sm', type: 'button', text: 'Modelo de contrato', onclick: modelo }),
       h('button', { class: 'btn btn-ghost btn-sm', type: 'button', text: 'Sair', onclick: async () => { await sb.auth.signOut(); telaLogin('Você saiu do painel.'); } })),
     h('div', { class: 'fld' }, busca), h('ul', { class: 'lst', id: 'pn-lst' }));
@@ -128,8 +129,18 @@ function abrirCliente(c) {
     const q = c ? sb.from('clientes').update(row).eq('id', c.id).select().single() : sb.from('clientes').insert(row).select().single();
     const { data, error } = await q;
     if (error) return toast(out, 'err', error.code === '23505' ? 'Já existe outro cliente com esse e-mail, celular, CPF ou CNPJ.' : error.message);
+    let extra = '';
+    if (c) {
+      try {
+        const { data: peds } = await sb.from('pedidos').select('*').eq('cliente_id', data.id).eq('contrato_manual', false);
+        const [modelo, eu] = [await carregarModelo(), await carregarEu()];
+        let n = 0, nv = 0;
+        for (const pd of peds || []) { const r = await atualizarContrato(pd, data, modelo, eu); if (r.mudou) n++; if (r.novaVersao) nv++; }
+        if (n) extra = ` Atualizei o contrato de ${n} pedido${n > 1 ? 's' : ''}` + (nv ? `, e ${nv} vai precisar de novo aceite do cliente.` : '.');
+      } catch (e) { extra = ' Não consegui atualizar os contratos: ' + e.message; }
+    }
     await carregarClientes(); abrirCliente(data);
-    document.getElementById('pn-main').prepend(msg('ok', 'Cliente salvo.'));
+    document.getElementById('pn-main').prepend(msg('ok', 'Cliente salvo.' + extra));
   } },
     h('h2', { text: c ? c.nome : 'Novo cliente' }),
     fld('Nome completo', F.nome),
@@ -165,20 +176,36 @@ async function pedidos(main, c) {
     `Nº ${p.numero} · ${p.titulo}`, h('small', { text: `${(STATUS.find((s) => s[0] === p.status) || [, p.status])[1]} · ${brl(p.valor)}` })))));
 }
 
-function preencherContrato(modelo, c, p) {
-  const doc = c.cnpj ? `${c.cnpj.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, '$1.$2.$3/$4-$5')}` : c.cpf ? c.cpf.replace(/^(\d{3})(\d{3})(\d{3})(\d{2})$/, '$1.$2.$3-$4') : '[CPF/CNPJ]';
-  const end = [c.endereco, c.cidade && c.uf ? `${c.cidade}/${c.uf}` : c.cidade, c.cep ? 'CEP ' + c.cep : null].filter(Boolean).join(', ') || '[ENDEREÇO]';
-  const v = Number(p.valor || 0);
-  const map = {
-    NUMERO: p.numero ?? '', CLIENTE_NOME: c.razao_social || c.nome, CLIENTE_DOC: doc, CLIENTE_ENDERECO: end,
-    CLIENTE_CONTATO: [c.celular, c.email].filter(Boolean).join(' / '), SERVICO: p.servico || p.titulo,
-    VALOR: v ? brl(v) : '[VALOR]', SINAL: v ? brl(v / 2) : '[SINAL]', SALDO: v ? brl(v / 2) : '[SALDO]',
-    PRAZO: p.prazo ? `até ${dt(p.prazo)}` : '[PRAZO]',
-    URGENCIA: p.urgente ? 'Este pedido foi contratado com prazo de urgência, e o valor total já inclui o acréscimo.' : '',
-    ALTERACOES: String(p.alteracoes_incluidas ?? 3), VALOR_ALTERACAO: brl(p.valor_alteracao_extra ?? 15),
-    ESCOPO: p.descricao || '[Escopo do serviço, o que não está incluído, etapas, prazos e arquivos de entrega]',
-  };
-  return modelo.replace(/\{\{([A-Z_]+)\}\}/g, (m, k) => (k in map ? map[k] : m));
+async function carregarModelo() {
+  const { data } = await sb.from('config').select('valor').eq('chave', 'contrato_padrao').maybeSingle();
+  return data?.valor || window.AF_CONTRATO_PADRAO || '';
+}
+async function carregarEu() {
+  const { data } = await sb.from('config').select('valor').eq('chave', 'contratado').maybeSingle();
+  try { return data?.valor ? JSON.parse(data.valor) : {}; } catch (e) { return {}; }
+}
+// gera o texto do contrato e grava no pedido; muda a versão se o cliente já aceitou a anterior
+async function atualizarContrato(p, c, modelo, eu) {
+  if (p.contrato_manual) return { mudou: false };
+  const texto = AFContrato.preencher(modelo, eu, c, { ...p, data_contrato: p.created_at });
+  if (texto === p.contrato_texto) return { mudou: false };
+  const { data: ac } = await sb.from('aceites').select('id').eq('pedido_id', p.id).eq('contrato_versao', p.contrato_versao).limit(1);
+  const aceito = !!(ac && ac.length);
+  const upd = { contrato_texto: texto };
+  if (aceito) upd.contrato_versao = (p.contrato_versao || 1) + 1;
+  const { data, error } = await sb.from('pedidos').update(upd).eq('id', p.id).select().single();
+  if (error) throw error;
+  return { mudou: true, novaVersao: aceito, pedido: data };
+}
+function dicaFaltas(texto) {
+  const f = AFContrato.faltas(texto || '');
+  if (!f.length) return null;
+  const meus = f.filter((x) => /^(seu|sua|cidade do foro)/.test(x)), cli = f.filter((x) => /cliente/.test(x)), ped = f.filter((x) => !meus.includes(x) && !cli.includes(x));
+  return h('div', { class: 'msg err', role: 'status' }, h('b', { text: 'O contrato ainda não aparece para o cliente. Falta preencher:' }),
+    h('ul', { style: 'margin:6px 0 0 18px' },
+      meus.length ? h('li', null, meus.join(', ') + ' (botão ', h('b', { text: 'Meus dados' }), ')') : null,
+      cli.length ? h('li', { text: cli.join(', ') + ' (cadastro do cliente, acima)' }) : null,
+      ped.length ? h('li', { text: ped.join(', ') + ' (neste pedido)' }) : null));
 }
 
 async function abrirPedido(id) {
@@ -201,7 +228,6 @@ async function abrirPedido(id) {
     alteracoes_incluidas: h('input', { type: 'number', min: '0', value: p.alteracoes_incluidas }),
     alteracoes_usadas: h('input', { type: 'number', min: '0', value: p.alteracoes_usadas }),
     valor_alteracao_extra: h('input', { type: 'number', step: '0.01', min: '0', value: p.valor_alteracao_extra }),
-    contrato_texto: h('textarea', { value: p.contrato_texto || '', style: 'min-height:260px;font-size:14px' }),
   };
   F.status.value = p.status; F.forma_pagamento.value = p.forma_pagamento || '';
   const out = h('div', { 'aria-live': 'polite' });
@@ -217,19 +243,54 @@ async function abrirPedido(id) {
     valor: F.valor.value === '' ? null : Number(F.valor.value), urgente: F.urgente.checked, prazo: F.prazo.value || null, status: F.status.value,
     sinal_pago: F.sinal_pago.checked, saldo_pago: F.saldo_pago.checked, forma_pagamento: F.forma_pagamento.value || null,
     alteracoes_incluidas: Number(F.alteracoes_incluidas.value || 0), alteracoes_usadas: Number(F.alteracoes_usadas.value || 0),
-    valor_alteracao_extra: Number(F.valor_alteracao_extra.value || 0), contrato_texto: F.contrato_texto.value.trim() || null,
+    valor_alteracao_extra: Number(F.valor_alteracao_extra.value || 0),
   });
-  async function salvar(novaVersao) {
-    const row = dados();
+  async function salvar(extra) {
+    const row = { ...dados(), ...(extra || {}) };
     if (!row.titulo) return toast(out, 'err', 'Dê um título ao pedido.');
-    if (p.id && novaVersao) row.contrato_versao = (p.contrato_versao || 1) + 1;
     const q = p.id ? sb.from('pedidos').update(row).eq('id', p.id).select().single() : sb.from('pedidos').insert(row).select().single();
     const { data, error } = await q;
     if (error) return toast(out, 'err', error.message);
+    let aviso = 'Pedido salvo. O contrato foi preenchido com os dados do cliente e do pedido.';
+    try {
+      const r = await atualizarContrato(data, c, await carregarModelo(), await carregarEu());
+      if (r.novaVersao) aviso = `Pedido salvo. Como o cliente já tinha aceitado o contrato e ele mudou, agora está na versão ${r.pedido.contrato_versao} e o cliente precisa aceitar de novo.`;
+    } catch (e) { aviso = 'Pedido salvo, mas não consegui atualizar o contrato: ' + e.message; }
     abrirCliente(c);
     await abrirPedido(data.id);
-    document.getElementById('pn-ped').prepend(msg('ok', novaVersao ? `Pedido salvo. O contrato agora está na versão ${data.contrato_versao} e o cliente precisa aceitar de novo.` : 'Pedido salvo.'));
+    document.getElementById('pn-ped').prepend(msg('ok', aviso));
   }
+
+  // contrato: aparece pronto, preenchido sozinho; edição manual fica escondida
+  const secaoContrato = h('div');
+  const prev = h('div');
+  const atualizarPrevia = async () => {
+    const texto = p.contrato_manual ? (p.contrato_texto || '') : AFContrato.preencher(await carregarModelo(), await carregarEu(), c, { ...p, ...dados(), data_contrato: p.created_at });
+    prev.innerHTML = '';
+    prev.append(dicaFaltas(texto) || '', AFContrato.render(texto));
+  };
+  let tPrev; const agendar = () => { clearTimeout(tPrev); tPrev = setTimeout(atualizarPrevia, 400); };
+  Object.values(F).forEach((x) => { x.addEventListener('input', agendar); x.addEventListener('change', agendar); });
+  const editor = h('textarea', { value: p.contrato_texto || '', style: 'min-height:320px;font-size:14px', 'aria-label': 'Texto do contrato' });
+  const areaEditar = h('div', { class: 'oculto' }, h('div', { class: 'fld' }, editor),
+    h('div', { class: 'btns' },
+      h('button', { class: 'btn btn-wa btn-sm', type: 'button', text: 'Salvar texto editado', onclick: async () => {
+        const { data: ac } = await sb.from('aceites').select('id').eq('pedido_id', p.id).eq('contrato_versao', p.contrato_versao).limit(1);
+        salvar({ contrato_texto: editor.value.trim() || null, contrato_manual: true, ...(ac && ac.length ? { contrato_versao: (p.contrato_versao || 1) + 1 } : {}) });
+      } }),
+      h('button', { class: 'btn btn-ghost btn-sm', type: 'button', text: 'Cancelar', onclick: () => { areaEditar.classList.add('oculto'); prev.classList.remove('oculto'); } })));
+  secaoContrato.append(
+    h('div', { class: 'pd-top', style: 'margin-top:22px' }, h('h3', { text: 'Contrato', style: 'margin:0' }),
+      p.id ? h('span', { class: 'st' + (p.contrato_manual ? ' wait' : ''), text: `Versão ${p.contrato_versao} · ${p.contrato_manual ? 'editado à mão' : 'preenchido sozinho'}` }) : null),
+    h('p', { class: 'muted', text: p.id
+      ? 'É assim que o cliente vê. O contrato se atualiza sozinho quando você salva o pedido ou o cadastro do cliente. Se o cliente já tinha aceitado e algo mudar, ele aceita a nova versão.'
+      : 'Prévia do contrato. Ele é preenchido sozinho com os dados do cliente e deste pedido e fica pronto quando você salvar.' }),
+    prev, areaEditar,
+    h('div', { class: 'btns', style: 'margin-top:12px' },
+      p.id && p.contrato_texto ? h('button', { class: 'btn btn-ghost btn-sm', type: 'button', text: 'Imprimir ou salvar em PDF', onclick: () => AFContrato.imprimir(p.contrato_texto, 'Contrato pedido ' + p.numero) }) : null,
+      p.id ? h('button', { class: 'btn btn-ghost btn-sm', type: 'button', text: 'Editar o texto só deste contrato', onclick: () => { editor.value = p.contrato_texto || ''; areaEditar.classList.remove('oculto'); prev.classList.add('oculto'); editor.focus(); } }) : null,
+      p.id && p.contrato_manual ? h('button', { class: 'btn btn-ghost btn-sm', type: 'button', text: 'Voltar ao contrato automático', onclick: () => salvar({ contrato_manual: false }) }) : null));
+  atualizarPrevia();
 
   const form = h('form', { class: 'box', onsubmit: (ev) => { ev.preventDefault(); salvar(false); } },
     h('h2', { text: p.id ? `Pedido nº ${p.numero}` : 'Novo pedido' }),
@@ -241,18 +302,7 @@ async function abrirPedido(id) {
     h('div', { class: 'btns', style: 'align-items:center' }, h('label', { class: 'chk' }, F.urgente, 'Pedido urgente (+30%)'), urg),
     h('div', { class: 'row3' }, h('label', { class: 'chk' }, F.sinal_pago, 'Sinal de 50% pago'), h('label', { class: 'chk' }, F.saldo_pago, 'Saldo de 50% pago'), fld('Forma de pagamento', F.forma_pagamento)),
     h('div', { class: 'row3' }, fld('Alterações incluídas', F.alteracoes_incluidas), fld('Alterações usadas', F.alteracoes_usadas), fld('Valor de cada alteração extra (R$)', F.valor_alteracao_extra)),
-    h('h3', { text: 'Contrato' }),
-    h('p', { class: 'muted', text: p.id ? `Versão ${p.contrato_versao}. Se o cliente já aceitou e você mudar o texto, salve como nova versão para ele aceitar de novo.` : 'Salve o pedido primeiro e depois gere o contrato a partir do modelo.' }),
-    F.contrato_texto,
-    h('div', { class: 'btns', style: 'margin-top:12px' },
-      h('button', { class: 'btn btn-ghost btn-sm', type: 'button', text: 'Gerar contrato do modelo', onclick: async () => {
-        const { data } = await sb.from('config').select('valor').eq('chave', 'contrato_padrao').maybeSingle();
-        const modelo = data?.valor || window.AF_CONTRATO_PADRAO || '';
-        if (!modelo) return toast(out, 'err', 'Cadastre o modelo de contrato primeiro.');
-        if (F.contrato_texto.value.trim() && !confirm('Substituir o texto atual do contrato?')) return;
-        F.contrato_texto.value = preencherContrato(modelo, c, { ...p, ...dados() });
-      } }),
-      p.id ? h('button', { class: 'btn btn-ghost btn-sm', type: 'button', text: 'Salvar como nova versão do contrato', onclick: () => salvar(true) }) : null),
+    secaoContrato,
     h('div', { class: 'btns', style: 'margin-top:20px' }, h('button', { class: 'btn btn-wa btn-sm', type: 'submit', text: 'Salvar pedido' }),
       p.id ? h('button', { class: 'btn btn-ghost btn-sm danger', type: 'button', text: 'Excluir pedido', onclick: async () => {
         if (!confirm('Excluir este pedido com todos os arquivos? Isso não pode ser desfeito.')) return;
@@ -390,21 +440,53 @@ async function historico(wrap, p) {
       h('span', { style: 'white-space:pre-wrap', text: i.texto || '' }))))));
 }
 
+// ---------- meus dados (contratado) ----------
+async function meusDados() {
+  state.cliente = null; lista();
+  const main = document.getElementById('pn-main'); main.innerHTML = '';
+  const eu = await carregarEu();
+  const F = {
+    nome: h('input', { value: eu.nome || '', autocomplete: 'name' }),
+    nacionalidade: h('input', { value: eu.nacionalidade || 'brasileiro' }),
+    estado_civil: h('input', { value: eu.estado_civil || '', placeholder: 'solteiro, casado...' }),
+    documento: h('input', { value: eu.documento || '', inputmode: 'numeric' }),
+    endereco: h('input', { value: eu.endereco || '', placeholder: 'Rua, número, bairro, cidade/UF, CEP' }),
+    cidade: h('input', { value: eu.cidade || '', placeholder: 'São Paulo/SP' }),
+    foro: h('input', { value: eu.foro || '', placeholder: 'São Paulo/SP' }),
+  };
+  const out = h('div', { 'aria-live': 'polite' });
+  main.append(h('form', { class: 'box', onsubmit: async (ev) => {
+    ev.preventDefault();
+    const v = {}; for (const [k, x] of Object.entries(F)) v[k] = x.value.trim();
+    v.documento = digits(v.documento);
+    const { error } = await sb.from('config').upsert({ chave: 'contratado', valor: JSON.stringify(v) });
+    toast(out, error ? 'err' : 'ok', error ? error.message : 'Dados salvos. Os contratos novos já saem com eles. Para atualizar um pedido antigo, abra e salve o pedido.');
+  } }, h('h2', { text: 'Meus dados para os contratos' }),
+    h('p', { class: 'muted', text: 'Você preenche uma vez só. Esses dados entram como CONTRATADO em todos os contratos. Ficam guardados no seu painel e só aparecem no contrato de cada cliente.' }),
+    fld('Nome completo', F.nome),
+    h('div', { class: 'row3' }, fld('Nacionalidade', F.nacionalidade), fld('Estado civil', F.estado_civil), fld('CPF ou CNPJ', F.documento)),
+    fld('Endereço completo', F.endereco),
+    h('div', { class: 'row2' }, fld('Cidade onde o contrato é assinado', F.cidade), fld('Cidade do foro', F.foro, 'Normalmente a sua cidade.')),
+    h('button', { class: 'btn btn-wa btn-sm', type: 'submit', text: 'Salvar meus dados' }), out));
+}
+
 // ---------- modelo de contrato ----------
 async function modelo() {
   state.cliente = null; lista();
   const main = document.getElementById('pn-main'); main.innerHTML = '';
   const { data } = await sb.from('config').select('valor').eq('chave', 'contrato_padrao').maybeSingle();
   const ta = h('textarea', { value: data?.valor || window.AF_CONTRATO_PADRAO || '', style: 'min-height:60vh;font-size:14px' });
+  const pv = h('div');
   const out = h('div', { 'aria-live': 'polite' });
   main.append(h('form', { class: 'box', onsubmit: async (ev) => {
     ev.preventDefault();
     const { error } = await sb.from('config').upsert({ chave: 'contrato_padrao', valor: ta.value });
     toast(out, error ? 'err' : 'ok', error ? error.message : 'Modelo salvo.');
   } }, h('h2', { text: 'Modelo de contrato' }),
-    h('p', { class: 'muted', text: 'Troque o que está entre colchetes pelos seus dados uma vez só. O que está entre chaves duplas, como {{CLIENTE_NOME}}, é preenchido sozinho com os dados de cada cliente e pedido. Revise com um advogado antes de usar.' }),
+    h('p', { class: 'muted', text: 'Este é o texto base de todos os contratos. O que está entre chaves duplas, como {{CLIENTE_NOME}}, é preenchido sozinho com os seus dados, os do cliente e os do pedido. Revise com um advogado antes de usar.' }),
     data?.valor ? null : msg('info', 'Este é o modelo inicial, adaptado das suas regras. Ele só fica guardado depois que você salvar.'),
-    ta, h('button', { class: 'btn btn-wa btn-sm', type: 'submit', style: 'margin-top:12px', text: 'Salvar modelo' }), out));
+    ta, h('div', { class: 'btns', style: 'margin-top:12px' }, h('button', { class: 'btn btn-wa btn-sm', type: 'submit', text: 'Salvar modelo' }),
+      h('button', { class: 'btn btn-ghost btn-sm', type: 'button', text: 'Ver como fica', onclick: () => { pv.innerHTML = ''; pv.append(AFContrato.render(ta.value)); } })), out, pv));
 }
 
 init();
