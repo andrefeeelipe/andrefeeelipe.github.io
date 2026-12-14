@@ -20,7 +20,7 @@
     var hoje = p.data_contrato ? new Date(p.data_contrato) : new Date();
     var local = eu.cidade || '';
     var map = {
-      NUMERO: p.numero != null ? String(p.numero) : '',
+      NUMERO: p.numero != null ? String(p.numero) : '(sai ao salvar)',
       CONTRATADO_NOME: eu.nome || FALTA('seu nome completo'),
       CONTRATADO_NACIONALIDADE: eu.nacionalidade || 'brasileiro',
       CONTRATADO_ESTADO_CIVIL: eu.estado_civil || FALTA('seu estado civil'),
