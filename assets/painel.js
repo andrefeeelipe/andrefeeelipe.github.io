@@ -224,7 +224,7 @@ async function abrirPedido(id) {
     prazo: h('input', { type: 'date', value: p.prazo || '' }),
     status: h('select', null, STATUS.map(([k, t]) => h('option', { value: k, text: t }))),
     sinal_pago: h('input', { type: 'checkbox', checked: p.sinal_pago }), saldo_pago: h('input', { type: 'checkbox', checked: p.saldo_pago }),
-    forma_pagamento: h('select', null, ['', 'Pix', 'Cartão de débito (link Mercado Pago)', 'Cartão de crédito (link Mercado Pago)'].map((x) => h('option', { value: x, text: x || 'Não definida' }))),
+    forma_pagamento: h('select', null, ['', 'Pix', 'Cartão de crédito à vista (link Mercado Pago)', 'Cartão de crédito parcelado (link Mercado Pago)'].map((x) => h('option', { value: x, text: x || 'Não definida' }))),
     alteracoes_incluidas: h('input', { type: 'number', min: '0', value: p.alteracoes_incluidas }),
     alteracoes_usadas: h('input', { type: 'number', min: '0', value: p.alteracoes_usadas }),
     valor_alteracao_extra: h('input', { type: 'number', step: '0.01', min: '0', value: p.valor_alteracao_extra }),
