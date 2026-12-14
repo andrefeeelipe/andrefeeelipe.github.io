@@ -20,9 +20,9 @@
       card.append(stars, q, cap); grid.append(card);
     });
     var meta = sec.querySelector('.av-meta');
-    if (d.nota && d.total) meta.textContent = 'Nota ' + String(d.nota.toFixed ? d.nota.toFixed(1) : d.nota).replace('.', ',') + ' no Google, com ' + d.total + (d.total > 1 ? ' avaliações.' : ' avaliação.');
+    if (d.nota && d.total) meta.textContent = 'Nota ' + Number(d.nota).toFixed(1).replace('.', ',') + ' no Google, com ' + d.total + (d.total > 1 ? ' avaliações.' : ' avaliação.');
     var lk = sec.querySelector('.av-link');
-    if (d.url && /^https:\/\/(maps\.google\.com|www\.google\.com|google\.com|maps\.app\.goo\.gl)\//.test(d.url)) { lk.href = d.url; lk.hidden = false; }
+    if (d.url && /^https:\/\/(share\.google|g\.page|maps\.google\.com|www\.google\.com|google\.com|maps\.app\.goo\.gl)\//.test(d.url)) { lk.href = d.url; lk.hidden = false; }
     sec.hidden = false;
   }).catch(function () {});
 })();

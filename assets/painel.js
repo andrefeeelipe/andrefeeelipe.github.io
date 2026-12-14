@@ -73,6 +73,7 @@ async function app() {
   const side = h('aside', null,
     h('div', { class: 'btns' }, h('button', { class: 'btn btn-wa btn-sm', type: 'button', text: '+ Novo cliente', onclick: () => abrirCliente(null) }),
       h('button', { class: 'btn btn-ghost btn-sm', type: 'button', text: 'Meus dados', onclick: meusDados }),
+      h('button', { class: 'btn btn-ghost btn-sm', type: 'button', text: 'Avaliações', onclick: avaliacoes }),
       h('button', { class: 'btn btn-ghost btn-sm', type: 'button', text: 'Modelo de contrato', onclick: modelo }),
       h('button', { class: 'btn btn-ghost btn-sm', type: 'button', text: 'Sair', onclick: async () => { await sb.auth.signOut(); telaLogin('Você saiu do painel.'); } })),
     h('div', { class: 'fld' }, busca), h('ul', { class: 'lst', id: 'pn-lst' }));
@@ -438,6 +439,38 @@ async function historico(wrap, p) {
     h('ul', { class: 'hist' }, (data || []).map((i) => h('li', null,
       h('time', { text: `${dth(i.created_at)} · ${i.autor === 'cliente' ? 'Cliente' : i.autor === 'admin' ? 'Você' : 'Sistema'} · ${i.tipo.replace('_', ' ')}` }),
       h('span', { style: 'white-space:pre-wrap', text: i.texto || '' }))))));
+}
+
+// ---------- avaliações do Google mostradas na home ----------
+async function avaliacoes() {
+  state.cliente = null; lista();
+  const main = document.getElementById('pn-main'); main.innerHTML = '';
+  const { data } = await sb.from('config').select('valor').eq('chave', 'avaliacoes_site').maybeSingle();
+  let a = {}; try { a = data?.valor ? JSON.parse(data.valor) : {}; } catch (e) { a = {}; }
+  const itens = a.itens || [];
+  const url = h('input', { type: 'url', value: a.url || '', placeholder: 'https://share.google/...' });
+  const nota = h('input', { type: 'number', step: '0.1', min: '1', max: '5', value: a.nota ?? '5' });
+  const total = h('input', { type: 'number', min: '0', value: a.total ?? '' });
+  const linhas = [0, 1, 2].map((i) => ({
+    nome: h('input', { value: itens[i]?.nome || '', placeholder: 'Nome de quem avaliou' }),
+    quando: h('input', { value: itens[i]?.quando || '', placeholder: 'Ex.: há 1 ano' }),
+    texto: h('textarea', { value: itens[i]?.texto || '', placeholder: 'Copie aqui o comentário, do jeito que está no Google' }),
+  }));
+  const out = h('div', { 'aria-live': 'polite' });
+  main.append(h('form', { class: 'box', onsubmit: async (ev) => {
+    ev.preventDefault();
+    const v = {
+      url: url.value.trim() || null, nota: nota.value ? Number(nota.value) : null, total: total.value ? Number(total.value) : null,
+      itens: linhas.map((l) => ({ nome: l.nome.value.trim(), quando: l.quando.value.trim(), texto: l.texto.value.trim(), nota: 5 })).filter((x) => x.nome && x.texto),
+    };
+    const { error } = await sb.from('config').upsert({ chave: 'avaliacoes_site', valor: JSON.stringify(v) });
+    toast(out, error ? 'err' : 'ok', error ? error.message : `Salvo. A home mostra ${v.itens.length} avaliaç${v.itens.length === 1 ? 'ão' : 'ões'} em até 10 minutos.`);
+  } }, h('h2', { text: 'Avaliações do Google na home' }),
+    h('p', { class: 'muted', text: 'Grátis: copie do seu perfil no Google 3 avaliações de 5 estrelas com comentário. Use só avaliações reais, com o nome e o texto como estão lá. Se ficar vazio, a seção não aparece no site.' }),
+    h('div', { class: 'row3' }, fld('Link do seu perfil no Google', url), fld('Nota no Google', nota), fld('Total de avaliações', total)),
+    linhas.map((l, i) => h('div', { class: 'box', style: 'margin-top:16px' }, h('h3', { text: `Avaliação ${i + 1}`, style: 'margin-top:0' }),
+      h('div', { class: 'row2' }, fld('Nome', l.nome), fld('Quando', l.quando)), fld('Comentário', l.texto))),
+    h('button', { class: 'btn btn-wa btn-sm', type: 'submit', style: 'margin-top:16px', text: 'Salvar avaliações' }), out));
 }
 
 // ---------- meus dados (contratado) ----------
