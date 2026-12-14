@@ -104,7 +104,7 @@ if(b&&n){b.addEventListener('click',function(){var o=n.classList.toggle('open');
 n.addEventListener('click',function(ev){if(ev.target.tagName==='A'){n.classList.remove('open');b.setAttribute('aria-expanded',false);}});}
 var f=document.querySelector('.wa-float');if(f&&'IntersectionObserver' in window){var vis=new Set();
 var io=new IntersectionObserver(function(es){es.forEach(function(x){x.isIntersecting?vis.add(x.target):vis.delete(x.target);});f.classList.toggle('hide',vis.size>0);});
-document.querySelectorAll('.hero .btn-wa,.cta,.ftr').forEach(function(el){io.observe(el);});}})();
+document.querySelectorAll('a[href*="wa.me"],.cta,.ftr').forEach(function(el){if(el!==f&&!el.closest('.hdr'))io.observe(el);});}})();
 </script>
 <!--/ftr-->
 </div>
