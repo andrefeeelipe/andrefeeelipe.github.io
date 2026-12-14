@@ -1,0 +1,15 @@
+# Mantém o banco da Área do Cliente (Supabase gratuito) ativo: ele pausa depois de 7 dias sem uso.
+name: Manter Área do Cliente ativa
+on:
+  schedule:
+    - cron: "17 11 * * *"
+  workflow_dispatch:
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Consulta simples ao banco
+        run: |
+          curl -fsS -X POST "https://zhcqrctsdvrouqbuwzsm.supabase.co/rest/v1/rpc/ping" \
+            -H "apikey: sb_publishable_2T78YWB3euh_t1T-kcOgtg_3MiOrYez" \
+            -H "Content-Type: application/json" -d '{}'
